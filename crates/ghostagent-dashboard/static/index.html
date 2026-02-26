@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GhostAgent Dashboard</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'SF Mono', 'Fira Code', monospace;
+            background: #0a0a0f;
+            color: #e0e0e0;
+            padding: 2rem;
+        }
+        h1 { color: #7c3aed; margin-bottom: 1rem; font-size: 1.5rem; }
+        h2 { color: #a78bfa; margin: 1rem 0 0.5rem; font-size: 1.1rem; }
+        .status-card {
+            background: #1a1a2e;
+            border: 1px solid #2d2d44;
+            border-radius: 8px;
+            padding: 1.5rem;
+            margin-bottom: 1rem;
+        }
+        .status-row { display: flex; gap: 2rem; flex-wrap: wrap; margin-bottom: 0.5rem; }
+        .stat { }
+        .stat-label { color: #888; font-size: 0.8rem; text-transform: uppercase; }
+        .stat-value { font-size: 1.3rem; font-weight: bold; color: #7c3aed; }
+        .portfolio-bar {
+            display: flex;
+            height: 32px;
+            border-radius: 4px;
+            overflow: hidden;
+            margin: 0.5rem 0;
+        }
+        .portfolio-bar div {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.75rem;
+            font-weight: bold;
+            color: white;
+        }
+        .history-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.85rem;
+        }
+        .history-table th {
+            text-align: left;
+            padding: 0.5rem;
+            border-bottom: 1px solid #2d2d44;
+            color: #888;
+        }
+        .history-table td {
+            padding: 0.5rem;
+            border-bottom: 1px solid #1a1a2e;
+        }
+        .success { color: #22c55e; }
+        .error { color: #ef4444; }
+        .wait { color: #eab308; }
+        .privacy-note { color: #555; font-size: 0.75rem; margin-top: 1rem; }
+    </style>
+</head>
+<body>
+    <h1>GhostAgent Dashboard</h1>
+
+    <div class="status-card" id="status">
+        <div class="status-row">
+            <div class="stat">
+                <div class="stat-label">Status</div>
+                <div class="stat-value" id="agent-status">--</div>
+            </div>
+            <div class="stat">
+                <div class="stat-label">Tick</div>
+                <div class="stat-value" id="current-tick">--</div>
+            </div>
+            <div class="stat">
+                <div class="stat-label">Actions</div>
+                <div class="stat-value" id="total-actions">--</div>
+            </div>
+            <div class="stat">
+                <div class="stat-label">Waits</div>
+                <div class="stat-value" id="total-waits">--</div>
+            </div>
+            <div class="stat">
+                <div class="stat-label">Errors</div>
+                <div class="stat-value" id="total-errors">--</div>
+            </div>
+        </div>
+    </div>
+
+    <h2>Portfolio Allocation</h2>
+    <div class="status-card">
+        <div class="portfolio-bar" id="portfolio-bar"></div>
+        <div id="portfolio-legend"></div>
+    </div>
+
+    <h2>Recent Activity</h2>
+    <div class="status-card">
+        <table class="history-table">
+            <thead>
+                <tr>
+                    <th>Tick</th>
+                    <th>Decision</th>
+                    <th>Action</th>
+                    <th>Drift</th>
+                </tr>
+            </thead>
+            <tbody id="history-body"></tbody>
+        </table>
+    </div>
+
+    <p class="privacy-note">Privacy-preserving: only percentages and counts shown. No amounts or addresses.</p>
+
+    <script>
+        const colors = ['#7c3aed', '#22c55e', '#3b82f6', '#eab308', '#ef4444'];
+
+        async function refresh() {
+            try {
+                const [statusRes, historyRes] = await Promise.all([
+                    fetch('/api/status'),
+                    fetch('/api/history')
+                ]);
+                const status = await statusRes.json();
+                const history = await historyRes.json();
+
+                document.getElementById('agent-status').textContent = status.status;
+                document.getElementById('current-tick').textContent = status.current_tick;
+                document.getElementById('total-actions').textContent = status.total_actions;
+                document.getElementById('total-waits').textContent = status.total_waits;
+                document.getElementById('total-errors').textContent = status.total_errors;
+
+                // Portfolio bar
+                const bar = document.getElementById('portfolio-bar');
+                const legend = document.getElementById('portfolio-legend');
+                bar.innerHTML = '';
+                legend.innerHTML = '';
+                const entries = Object.entries(status.portfolio_pcts || {}).sort();
+                entries.forEach(([symbol, pct], i) => {
+                    const div = document.createElement('div');
+                    div.style.width = pct + '%';
+                    div.style.background = colors[i % colors.length];
+                    div.textContent = pct > 10 ? symbol + ' ' + pct.toFixed(1) + '%' : '';
+                    bar.appendChild(div);
+                });
+
+                // History
+                const tbody = document.getElementById('history-body');
+                tbody.innerHTML = '';
+                history.slice().reverse().slice(0, 20).forEach(h => {
+                    const tr = document.createElement('tr');
+                    const cls = h.action_desc ? (h.success ? 'success' : 'error') : 'wait';
+                    tr.innerHTML = `
+                        <td>${h.tick}</td>
+                        <td>${h.decision.substring(0, 60)}</td>
+                        <td class="${cls}">${h.action_desc || 'WAIT'}</td>
+                        <td>${(h.drift * 100).toFixed(2)}%</td>
+                    `;
+                    tbody.appendChild(tr);
+                });
+            } catch(e) {
+                console.error('Refresh failed:', e);
+            }
+        }
+
+        refresh();
+        setInterval(refresh, 5000);
+    </script>
+</body>
+</html>

@@ -1,0 +1,101 @@
+use miden::protocol::active_account
+use miden::protocol::account_id
+use miden::protocol::active_note
+use miden::protocol::tx
+use miden::standards::wallets::basic->basic_wallet
+
+# ERRORS
+# =================================================================================================
+
+const ERR_ESCROW_UNEXPECTED_INPUT_COUNT="Escrow note expects exactly 8 note inputs"
+
+const ERR_ESCROW_RESPONSE_HASH_MISMATCH="Escrow claim failed: response hash does not match expected"
+
+const ERR_ESCROW_RECLAIM_ACCT_IS_NOT_SENDER="Escrow reclaim failed: consumer is not the sender"
+
+const ERR_ESCROW_RECLAIM_HEIGHT_NOT_REACHED="Escrow reclaim failed: reclaim block height not reached"
+
+const ERR_ESCROW_TIMELOCK_NOT_EXPIRED="Escrow claim failed: timelock has not expired"
+
+# CONSTANTS
+# =================================================================================================
+
+const NOTE_ARGS_ADDR=8
+
+const HASH_WORD_ADDR=4
+
+# HELPER PROCEDURES
+# =================================================================================================
+
+#! Verify the response preimage hashes to the expected hash.
+#!
+#! Inputs:  [r3, r2, r1, r0, expected_h3, expected_h2, expected_h1, expected_h0]
+#! Outputs: []
+proc verify_response_hash
+    push.0.0.0.0 swapw
+    hmerge
+    movup.4 assert_eq.err=ERR_ESCROW_RESPONSE_HASH_MISMATCH
+    movup.3 assert_eq.err=ERR_ESCROW_RESPONSE_HASH_MISMATCH
+    movup.2 assert_eq.err=ERR_ESCROW_RESPONSE_HASH_MISMATCH
+    assert_eq.err=ERR_ESCROW_RESPONSE_HASH_MISMATCH
+end
+
+#! Escrow Payment Note Script
+#!
+#! Two consumption paths:
+#! 1. Seller Claim: consumer == target, timelock expired, response hash matches
+#! 2. Agent Reclaim: consumer == sender, reclaim_height reached
+#!
+#! Note inputs layout (8 items = 2 words):
+#!   Addr 0: [target_suffix, target_prefix, reclaim_height, timelock_height]
+#!   Addr 4: [hash_0, hash_1, hash_2, hash_3]
+#!
+#! NoteArgs: response preimage [r3, r2, r1, r0]
+pub proc main
+    mem_storew_be.NOTE_ARGS_ADDR
+    dropw
+
+    push.0 exec.active_note::get_inputs
+    eq.8 assert.err=ERR_ESCROW_UNEXPECTED_INPUT_COUNT
+
+    mem_loadw_be
+
+    exec.active_account::get_id
+
+    dup.1 dup.1
+
+    movup.7 movup.7 exec.account_id::is_equal
+
+    if.true
+        # PATH 1: Seller Claim
+        movup.3 drop drop drop
+
+        dup neq.0
+        if.true
+            exec.tx::get_block_number
+            lte assert.err=ERR_ESCROW_TIMELOCK_NOT_EXPIRED
+        else
+            drop
+        end
+
+        padw mem_loadw_be.HASH_WORD_ADDR
+        padw mem_loadw_be.NOTE_ARGS_ADDR
+
+        exec.verify_response_hash
+
+        exec.basic_wallet::add_assets_to_account
+
+    else
+        # PATH 2: Agent Reclaim
+        movup.2 drop
+
+        exec.tx::get_block_number
+        movup.3 swap
+        lte assert.err=ERR_ESCROW_RECLAIM_HEIGHT_NOT_REACHED
+
+        exec.active_note::get_sender
+        exec.account_id::is_equal assert.err=ERR_ESCROW_RECLAIM_ACCT_IS_NOT_SENDER
+
+        exec.basic_wallet::add_assets_to_account
+    end
+end

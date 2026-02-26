@@ -1,0 +1,4 @@
+/target/
+/ghostagent-data/
+/test-data-*/
+*.sqlite3
